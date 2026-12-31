@@ -101,7 +101,9 @@ function streamMessages(
         {},
       );
       if (closed) return;
-      const base = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? window.location.origin;
+      // `||` et non `??` : en même origine la base est la CHAÎNE VIDE, que `??`
+      // laisserait passer — l'URL deviendrait "/api/…", invalide pour un WebSocket.
+      const base = (import.meta.env.VITE_API_BASE_URL as string | undefined) || window.location.origin;
       const wsUrl = `${base.replace(/^http/, "ws")}/api/v1/conversations/${encodeURIComponent(conversationId)}/ws?ticket=${encodeURIComponent(ticket)}`;
       socket = new WebSocket(wsUrl);
 

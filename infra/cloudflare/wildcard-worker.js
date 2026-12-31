@@ -1,4 +1,11 @@
 /**
+ * ⚠️ WORKER RETIRÉ — conservé comme filet de retour arrière.
+ *
+ * Son rôle (proxifier les sous-domaines vers Firebase Hosting) est assuré
+ * nativement par workers/web/ depuis la bascule de l'hébergement sur Cloudflare.
+ * Il ne porte plus aucune route ; voir wrangler.toml à la racine.
+ */
+/**
  * Cloudflare Worker — sous-domaines de `werguyaram.org`.
  *
  * Rôle historique : servir le SPA (déployé sur Firebase Hosting) sous n'importe

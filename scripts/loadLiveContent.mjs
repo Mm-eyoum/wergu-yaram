@@ -31,9 +31,58 @@ function isPublic(data) {
 }
 
 /**
+ * Chemin D1 — l'API expose le catalogue publié en UNE réponse.
+ *
+ * ⚠️ C'est le point important : le pipeline SEO lit désormais le MÊME endpoint
+ * que l'application. C'était la cause de l'avertissement en gras de
+ * DEPLOYMENT.md — deux chemins de lecture différents, donc un prerender qui
+ * pouvait figer du contenu fictif dans le HTML de production pendant que l'app
+ * servait le vrai. La divergence devient structurellement impossible.
+ */
+async function loadFromApi(base) {
+  try {
+    const res = await fetch(`${base.replace(/\/$/, "")}/api/v1/export/catalog`);
+    if (!res.ok) {
+      console.log(`ℹ SEO: API catalogue HTTP ${res.status} — repli sur le contenu mock.`);
+      return null;
+    }
+    const body = await res.json();
+    const c = body.collections ?? {};
+    const content = Object.fromEntries(COLLECTIONS.map((n) => [n, c[n] ?? []]));
+    const total = Object.values(content).reduce((n, l) => n + l.length, 0);
+    if (total === 0) {
+      console.log("ℹ SEO: catalogue D1 vide — repli sur le contenu mock.");
+      return null;
+    }
+    console.log(
+      "✓ SEO: catalogue D1 chargé (" +
+        COLLECTIONS.map((n) => `${n}:${content[n].length}`).join(", ") + ").",
+    );
+    return content;
+  } catch (err) {
+    console.log(`ℹ SEO: API catalogue inaccessible (${err?.message ?? err}) — repli sur le contenu mock.`);
+    return null;
+  }
+}
+
+/**
  * @returns {Promise<import("../src/seo/routes").SeoContent | null>}
  */
 export async function loadLiveContent() {
+  // Source du catalogue : D1 dès qu'une base d'API est configurée, Firestore
+  // sinon. Forçable via CATALOG_SOURCE pour comparer les deux sorties.
+  const envAll = loadEnv("production", process.cwd(), "");
+  const apiBase = process.env.VITE_API_BASE_URL ?? envAll.VITE_API_BASE_URL;
+  const forced = process.env.CATALOG_SOURCE;
+  if (forced === "d1" || (forced !== "firestore" && apiBase)) {
+    if (!apiBase) {
+      console.log("ℹ SEO: CATALOG_SOURCE=d1 mais VITE_API_BASE_URL absent — repli sur Firestore.");
+    } else {
+      const fromApi = await loadFromApi(apiBase);
+      if (fromApi) return fromApi;
+    }
+  }
+
   // VITE_* vars live in .env files, so resolve them the same way the app does.
   const env = loadEnv("production", process.cwd(), "");
   const projectId =

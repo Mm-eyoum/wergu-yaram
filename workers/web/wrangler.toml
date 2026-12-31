@@ -1,0 +1,63 @@
+# Worker web — sert le SPA et route l'API.
+#
+# Remplace Firebase Hosting ET le proxy `werguyaram-wildcard`, dont la seule
+# raison d'être était de contourner le 404 de Firebase Hosting sur un Host
+# inconnu. Servir `dist/` nativement supprime ce contournement.
+#
+# ⚠️ Déployé SANS route dans un premier temps : on valide sur workers.dev avant
+# de déplacer le trafic de production. Les routes s'ajoutent — et se retirent —
+# en secondes, ce qui rend la bascule plus réversible qu'un changement DNS.
+name = "werguyaram-web"
+main = "index.ts"
+compatibility_date = "2025-09-01"
+
+# --- Production -------------------------------------------------------------
+# Étape 1 : l'apex et www. Le wildcard reste sur `werguyaram-wildcard` le temps
+# de vérifier, pour que les espaces partenaires ne soient pas exposés au même
+# risque au même moment.
+#
+# RETOUR ARRIÈRE : retirer une route rend l'hôte à Firebase Hosting en quelques
+# secondes — l'enregistrement A de l'apex n'a pas bougé. C'est plus rapide et
+# plus sûr qu'une bascule DNS, dont la propagation ne s'annule pas.
+routes = [
+  { pattern = "werguyaram.org/*",     zone_name = "werguyaram.org" },
+  { pattern = "www.werguyaram.org/*", zone_name = "werguyaram.org" },
+]
+
+[assets]
+directory = "../../dist"
+binding = "ASSETS"
+# ≡ cleanUrls + trailingSlash:false de firebase.json.
+# ⚠️ PAS `auto-trailing-slash` : il REDIRIGE /besoins/x vers /besoins/x/ (307).
+# Les 779 URLs du sitemap n'ont pas de slash final — cela changerait toutes les
+# URLs canoniques du site et ajouterait un aller-retour à chaque page profonde.
+# `drop-trailing-slash` sert /besoins/x depuis dist/besoins/x/index.html
+# directement, sans redirection.
+html_handling = "drop-trailing-slash"
+# ≡ la réécriture `** → /index.html` : toute route inconnue rend le SPA.
+not_found_handling = "single-page-application"
+
+# ⚠️ ARBITRAGE ASSUMÉ : `run_worker_first` accepte des chemins, pas des hôtes.
+# Or trois comportements dépendent de l'HÔTE et non du chemin — R2 sur `media.`,
+# la redirection canonique de `www`, celle de `chat` vers Chatwoot Cloud. Les
+# restreindre à ["/api/*"] les rendrait inatteignables.
+# On accepte donc une invocation par requête (le plan Workers Paid en inclut 10 M
+# par mois, très au-dessus du trafic actuel) plutôt qu'une logique qui ne
+# s'exécute pas. À resserrer si le trafic change, en isolant `media.` et `chat.`
+# sur leurs propres routes.
+run_worker_first = true
+
+# L'API en liaison de service : /api/* devient MÊME ORIGINE sur tous les hôtes,
+# ce qui supprime le préflight CORS — à 200 ms de latence depuis Dakar, c'est
+# plus rentable que la plupart des optimisations de requête.
+[[services]]
+binding = "API"
+service = "werguyaram-api"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "werguyaram-media"
+
+[observability]
+enabled = true
+
