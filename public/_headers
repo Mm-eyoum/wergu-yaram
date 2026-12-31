@@ -1,0 +1,41 @@
+# En-têtes servis par Workers Static Assets — remplacent le bloc `headers` de
+# firebase.json une fois l'hébergement passé sur Cloudflare.
+#
+# ⚠️ Deux différences avec Firebase Hosting, qui ont dicté cette forme :
+#  1. `_headers` n'a PAS d'équivalent au glob d'extension `**/*.@(js|css|woff2)`.
+#     Les paliers de cache sont donc exprimés par RÉPERTOIRE — Vite émet ses
+#     fichiers hachés dans /assets/, ce qui suffit.
+#  2. Ces règles ne s'appliquent QU'AUX RÉPONSES D'ASSETS. L'API génère ses
+#     propres en-têtes ; ne rien attendre d'ici pour /api/*.
+
+/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(self), camera=(), microphone=(), payment=()
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self' https://www.gstatic.com https://apis.google.com https://app.chatwoot.com https://www.googletagmanager.com https://static.cloudflareinsights.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://app.chatwoot.com; font-src 'self' data: https://fonts.gstatic.com https://app.chatwoot.com; img-src 'self' data: blob: https:; connect-src 'self' https://werguyaram-api.eyone.workers.dev wss://werguyaram-api.eyone.workers.dev https://*.googleapis.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.cloudfunctions.net https://*.firebaseapp.com https://*.typesense.net https://photon.komoot.io https://nominatim.openstreetmap.org https://overpass-api.de https://app.chatwoot.com wss://app.chatwoot.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://www.google.com https://cloudflareinsights.com https://eu.i.posthog.com https://*.ingest.sentry.io; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://app.chatwoot.com https://challenges.cloudflare.com; form-action 'self' https:
+
+# ⚠️ AUCUN Cache-Control ici. Les règles `_headers` sont CUMULATIVES : un
+# `Cache-Control` sur /* s'ajouterait à celui de /assets/*, donnant
+# « max-age=0, must-revalidate, max-age=31536000, immutable » — et le navigateur
+# retient la PREMIÈRE valeur, donc plus aucun cache sur les fichiers hachés.
+# Sans règle ici, la couche assets applique son défaut (revalidation) au HTML,
+# ce qui est précisément le comportement voulu.
+
+# Fichiers hachés par Vite : immuables par construction.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Images Open Graph : régénérées à chaque build, nom stable.
+/og/*
+  Cache-Control: public, max-age=604800
+
+/logo.png
+  Cache-Control: public, max-age=604800
+
+/sitemap.xml
+  Cache-Control: public, max-age=3600
+
+/search-index.json
+  Cache-Control: public, max-age=3600

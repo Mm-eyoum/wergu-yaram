@@ -1,0 +1,28 @@
+# ⚠️ WORKER RETIRÉ — conservé uniquement comme filet de retour arrière.
+#
+# `werguyaram-wildcard` proxifiait `*.werguyaram.org` vers Firebase Hosting en
+# « blanchissant » l'en-tête Host, parce que Firebase renvoie 404 sur un Host
+# inconnu. Depuis la bascule de l'hébergement sur Cloudflare, `werguyaram-web`
+# (workers/web/) sert `dist/` nativement sur tous les hôtes : ce contournement
+# n'a plus d'objet.
+#
+# ⚠️ LES ROUTES ONT ÉTÉ DÉLIBÉRÉMENT RETIRÉES DE CE FICHIER.
+# Elles appartiennent désormais à `werguyaram-web`. Les laisser ici ferait qu'un
+# `wrangler deploy` lancé à la racine les REPRENDRAIT au passage, et remettrait
+# tout le trafic derrière l'ancien proxy — une régression silencieuse et
+# instantanée.
+#
+# RETOUR ARRIÈRE, si le Worker web pose problème : repointer les routes vers ce
+# worker (toujours déployé côté Cloudflare) depuis le tableau de bord, ou
+# décommenter le bloc ci-dessous et déployer depuis ce répertoire.
+name = "werguyaram-wildcard"
+main = "infra/cloudflare/wildcard-worker.js"
+compatibility_date = "2024-11-01"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "werguyaram-media"
+
+# routes = [
+#   { pattern = "*.werguyaram.org/*", zone_name = "werguyaram.org" },
+# ]
