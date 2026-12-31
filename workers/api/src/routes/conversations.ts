@@ -240,6 +240,7 @@ export async function markConversationRead(
   conversationId: string,
 ): Promise<Response> {
   const actor = requireUser(ctx);
+  await assertParticipant(env, conversationId, actor.uid);
   await env.DB.prepare(
     `INSERT INTO user_conversation_reads (uid, conversation_id, last_read_at) VALUES (?1, ?2, ?3)
      ON CONFLICT(uid, conversation_id) DO UPDATE SET last_read_at = excluded.last_read_at`,

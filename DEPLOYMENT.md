@@ -149,3 +149,85 @@ toute session d'édition dans le CMS :
 npm run migrate:export && npm run migrate:load && npm run migrate:verify
 # puis appliquer les fichiers .migration/sql/ sur D1
 ```
+
+---
+
+## Hébergement sur Cloudflare (2026-09-05)
+
+Firebase Hosting est **hors du chemin de requête**. Le Worker `werguyaram-web`
+(`workers/web/`) sert `dist/` sur l'apex, `www` et tous les sous-domaines
+partenaires, et route `/api/*` vers `werguyaram-api` par liaison de service — donc
+en **même origine**, sans préflight CORS.
+
+Cela retire aussi les Cloud Functions du chemin : les réécritures `/api/*` de
+`firebase.json` ne sont plus jamais atteintes.
+
+### Déploiement
+
+```bash
+npm run build:seo                      # avec VITE_API_BASE_URL vide, CATALOG_SOURCE=d1
+npm --prefix workers/web run deploy    # ~1500 assets, adressés par contenu
+```
+
+### Retour arrière
+
+| Portée | Action | Délai |
+|---|---|---|
+| Tout l'hébergement | retirer les routes de `werguyaram-web` (tableau de bord ou API) | secondes |
+| Sous-domaines seuls | repointer `*.werguyaram.org/*` vers `werguyaram-wildcard`, toujours déployé | secondes |
+
+L'enregistrement A de l'apex pointe toujours vers Firebase Hosting, dont le site
+reste déployé : retirer une route rend l'hôte à Firebase immédiatement. C'est plus
+rapide et plus sûr qu'une bascule DNS, dont la propagation ne s'annule pas.
+
+⚠️ Ne **pas** lancer `wrangler deploy` à la racine du dépôt : cette configuration
+appartient au worker retiré. Ses routes ont été retirées du fichier pour que ce
+soit sans effet, mais le worker existe toujours côté Cloudflare comme filet.
+
+## Correctifs de sécurité (2026-12-31)
+
+Trois failles corrigées dans le code. **Rien n'est en production tant que les
+étapes ci-dessous ne sont pas faites**, dans cet ordre.
+
+| Faille | Correction | Fichiers |
+|---|---|---|
+| Écriture croisée entre conversations (WebSocket) | Le fil est celui du socket, appartenance revérifiée à chaque message | `workers/api/src/do/ConversationDO.ts` |
+| Formulaires anonymes sans contrôle | Turnstile échoue fermé, plafond par IP, e-mails validés, anti-rejeu | `workers/api/src/routes/forms.ts`, `src/lib/turnstile.ts`, `src/lib/rateLimit.ts` |
+| Clé d'API d'impact lisible publiquement | Empreinte dans `tenantSecrets/{slug}`, interdite dans `tenants/{slug}` | `firestore.rules`, `functions/src/index.ts`, `scripts/setTenantApiKey.ts` |
+
+### Ordre de mise en production
+
+1. **Poivre commun.** `IMPACT_KEY_PEPPER` doit avoir la MÊME valeur à trois
+   endroits, sinon toutes les clés d'impact sont refusées : `.env.local` (scripts),
+   le Worker (`wrangler secret put IMPACT_KEY_PEPPER`, dans `workers/api`) et les
+   Cloud Functions (`functions/.env.werguyaram`).
+2. **Migrer les clés** (avant les règles, sinon toute mise à jour d'un espace
+   portant encore `apiKey` sera refusée) :
+   ```bash
+   node --env-file=.env.local --import tsx scripts/setTenantApiKey.ts --migrate          # simulation
+   node --env-file=.env.local --import tsx scripts/setTenantApiKey.ts --migrate --apply
+   ```
+3. **Cloud Functions** (`impactApi` lit désormais `tenantSecrets`) :
+   `firebase deploy --only functions:impactApi`
+4. **Règles Firestore** : `npm run deploy:rules`
+5. **Worker API** : `npm --prefix workers/api run deploy` — crée les deux limiteurs
+   de débit déclarés dans `wrangler.toml`.
+6. **Resynchroniser D1** (`migrate:export` puis `migrate:load`) pour que le Worker
+   reçoive les empreintes.
+7. **Régénérer chaque clé** : elles ont été publiques, donc à tenir pour
+   compromises. `scripts/setTenantApiKey.ts <slug>` affiche la nouvelle clé une
+   seule fois ; la transmettre au bailleur, puis refaire l'étape 6.
+
+### Turnstile est maintenant obligatoire
+
+Sans `TURNSTILE_SECRET_KEY` sur le Worker, les cinq endpoints `/api/v1/forms/*`
+(hors `pageview`) et le don anonyme répondent **503**. C'est sans effet
+aujourd'hui : ces écritures passent encore par Firestore (`VITE_DB_ROUTES` ne les
+route pas vers D1). **Avant** de basculer `leads`, `memberships`,
+`newsletterSignups` ou `supportIntents` vers D1, il faut :
+
+- créer le widget Turnstile et poser `TURNSTILE_SECRET_KEY` (`wrangler secret put`) ;
+- intégrer le widget côté client et envoyer `turnstileToken` dans le corps — le
+  client n'en envoie aucun à ce jour.
+
+En dev local uniquement : `TURNSTILE_BYPASS=1` dans `workers/api/.dev.vars`.

@@ -75,8 +75,15 @@ export const GROUP_SUBCOLLECTIONS = [
   { group: "messages", parent: "conversations" },
 ] as const;
 
+/**
+ * Collections sans aucun accès client (règles `if false`), lues par l'Admin SDK.
+ * `tenantSecrets` : empreintes des clés d'API d'impact → table `tenant_api_keys`.
+ */
+export const PRIVATE_COLLECTIONS = ["tenantSecrets"] as const;
+
 export const ALL_TOP_LEVEL = [
   ...DOCUMENT_COLLECTIONS,
   ...TYPED_COLLECTIONS,
   ...SINGLETON_COLLECTIONS,
+  ...PRIVATE_COLLECTIONS,
 ] as const;

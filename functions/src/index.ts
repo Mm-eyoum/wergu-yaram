@@ -21,7 +21,7 @@ import * as logger from "firebase-functions/logger";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { Request } from "firebase-functions/v2/https";
 import type { Response } from "express";
 
@@ -49,6 +49,10 @@ const BICTORYS_API_KEY = defineSecret("BICTORYS_API_KEY");
 const BICTORYS_WEBHOOK_SECRET = defineSecret("BICTORYS_WEBHOOK_SECRET");
 const BICTORYS_API_URL = defineString("BICTORYS_API_URL", { default: "https://api.bictorys.com" });
 const APP_PUBLIC_URL = defineString("APP_PUBLIC_URL", { default: "https://werguyaram.org" });
+// Poivre des empreintes de clés d'API d'impact. DOIT être identique à celui du
+// Worker (secret IMPACT_KEY_PEPPER) et à celui utilisé par scripts/setTenantApiKey.ts,
+// sinon toutes les clés sont refusées.
+const IMPACT_KEY_PEPPER = defineString("IMPACT_KEY_PEPPER", { default: "" });
 
 // --- Chatwoot (support omnicanal, auto-hébergé) + Brevo (email transactionnel) ---
 // Secrets (Secret Manager) :
@@ -1515,6 +1519,11 @@ export const getTenantTraffic = onCall(
  * (ou en-tête `x-api-key`). Renvoie en JSON les KPIs agrégés (anonymisés) d'un
  * espace partenaire, sécurisé par la clé API du tenant (posée par un admin).
  * Lecture seule, CORS ouvert — destiné à être consommé par le SI du bailleur.
+ *
+ * La clé n'est JAMAIS lue dans `tenants/{slug}` : ce document est public, et la
+ * clé y était lisible en clair par n'importe quel visiteur. Seule son empreinte
+ * SHA-256(clé + poivre) existe, dans `tenantSecrets/{slug}` (aucun accès client),
+ * et la comparaison est à temps constant.
  */
 export const impactApi = onRequest({ cors: true }, async (req, res) => {
   const slug = String(req.query.tenant ?? "");
@@ -1524,12 +1533,17 @@ export const impactApi = onRequest({ cors: true }, async (req, res) => {
     return;
   }
   const tSnap = await db.collection("tenants").doc(slug).get();
-  const t = tSnap.data() as { name?: string; apiKey?: string } | undefined;
+  const t = tSnap.data() as { name?: string } | undefined;
   if (!t) {
     res.status(404).json({ error: "Espace partenaire introuvable." });
     return;
   }
-  if (!t.apiKey || key !== t.apiKey) {
+  const secretSnap = await db.collection("tenantSecrets").doc(slug).get();
+  const expected = String(secretSnap.data()?.apiKeyHash ?? "");
+  const given = createHash("sha256").update(`${key}${IMPACT_KEY_PEPPER.value()}`).digest("hex");
+  const a = Buffer.from(given, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  if (!key || a.length !== b.length || !timingSafeEqual(a, b)) {
     res.status(401).json({ error: "Clé API invalide ou absente." });
     return;
   }

@@ -351,6 +351,36 @@ describe("donations — server-written, owner/admin read", () => {
   });
 });
 
+describe("tenants — aucun secret dans le document public", () => {
+  it("forbids an editor from storing an impact API key on the public tenant doc", async () => {
+    await seedProfile("e1", "editor");
+    const db = testEnv.authenticatedContext("e1").firestore();
+    await assertFails(setDoc(doc(db, "tenants", "acme"), { name: "Acme", apiKey: "wy_secret" }));
+    await assertSucceeds(setDoc(doc(db, "tenants", "acme"), { name: "Acme" }));
+    await assertFails(updateDoc(doc(db, "tenants", "acme"), { apiKey: "wy_secret" }));
+  });
+
+  it("forbids a tenant manager from adding an impact API key", async () => {
+    await seedProfile("m1", "patient_public");
+    await seedDoc("tenants/acme", { name: "Acme", ownerUid: "m1" });
+    const db = testEnv.authenticatedContext("m1").firestore();
+    await assertSucceeds(updateDoc(doc(db, "tenants", "acme"), { description: "Nouveau texte" }));
+    await assertFails(updateDoc(doc(db, "tenants", "acme"), { apiKey: "wy_secret" }));
+  });
+
+  it("denies every client access to tenantSecrets, admins included", async () => {
+    await seedProfile("sa", "super_admin");
+    await seedDoc("tenantSecrets/acme", { apiKeyHash: "0".repeat(64) });
+    for (const db of [
+      testEnv.unauthenticatedContext().firestore(),
+      testEnv.authenticatedContext("sa").firestore(),
+    ]) {
+      await assertFails(getDoc(doc(db, "tenantSecrets", "acme")));
+      await assertFails(setDoc(doc(db, "tenantSecrets", "acme"), { apiKeyHash: "x" }));
+    }
+  });
+});
+
 describe("default deny", () => {
   it("denies reads/writes on an unknown collection", async () => {
     const db = testEnv.authenticatedContext("u1").firestore();

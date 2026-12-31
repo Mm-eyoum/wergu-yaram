@@ -15,12 +15,22 @@ export async function assertHuman(
   token: string | undefined,
   secret: string | undefined,
   ip: string | null,
+  bypass = false,
 ): Promise<void> {
-  // Non configuré ⇒ contrôle inactif. Délibéré : il ne doit pas bloquer la
-  // plateforme avant que la clé ne soit posée, mais l'absence est journalisée.
-  if (!secret) {
-    console.warn("Turnstile non configuré : écriture anonyme acceptée sans vérification");
+  // Non configuré ⇒ REFUS. L'ancienne version laissait passer « pour ne pas
+  // bloquer la plateforme avant que la clé ne soit posée » : en pratique les
+  // endpoints anonymes restaient ouverts sans aucun contrôle, et rien ne
+  // signalait l'oubli. Un contrôle de sécurité absent doit se voir.
+  //
+  // `bypass` (variable TURNSTILE_BYPASS=1) n'existe que pour le dev local, dans
+  // .dev.vars. Ne JAMAIS la poser sur un Worker déployé.
+  if (bypass) {
+    console.warn("Turnstile contourné (TURNSTILE_BYPASS) : à ne jamais activer en production");
     return;
+  }
+  if (!secret) {
+    console.error("Turnstile non configuré : écriture anonyme refusée (TURNSTILE_SECRET_KEY manquant)");
+    throw new ApiError("unavailable", "Formulaire momentanément indisponible.");
   }
   if (!token) throw new ApiError("permission-denied", "Vérification anti-robot manquante.");
 
@@ -29,7 +39,13 @@ export async function assertHuman(
   form.append("response", token);
   if (ip) form.append("remoteip", ip);
 
-  const res = await fetch(VERIFY_URL, { method: "POST", body: form });
-  const body = (await res.json()) as { success?: boolean };
+  let body: { success?: boolean };
+  try {
+    const res = await fetch(VERIFY_URL, { method: "POST", body: form });
+    body = (await res.json()) as { success?: boolean };
+  } catch {
+    // Panne de siteverify : refus franc plutôt qu'acceptation silencieuse.
+    throw new ApiError("unavailable", "Vérification anti-robot indisponible.");
+  }
   if (!body.success) throw new ApiError("permission-denied", "Vérification anti-robot échouée.");
 }

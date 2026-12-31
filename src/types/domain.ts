@@ -174,8 +174,6 @@ export interface Tenant {
   verified?: boolean;
   /** Adhésion : libellé de cotisation affiché (ex. « 7 000 XOF/an »). Active la section adhésion. */
   cotisationLabel?: string;
-  /** Clé API d'impact (lecture seule) — posée par un admin ; donne accès à l'endpoint impactApi. */
-  apiKey?: string;
   /** Gouvernance & impact de l'espace (comité de pilotage + indicateurs). */
   committee?: TenantCommittee;
 }

@@ -137,6 +137,22 @@ for (const collection of DOCUMENT_COLLECTIONS) {
   }
 }
 
+// Empreintes déjà calculées côté Firestore (`tenantSecrets/{slug}.apiKeyHash`,
+// posées par scripts/setTenantApiKey.ts avec le MÊME poivre). C'est désormais la
+// source normale : `tenants.apiKey` en clair n'existe plus que sur des exports
+// antérieurs à la correction, d'où le maintien de la branche ci-dessus.
+for (const doc of read("tenantSecrets")) {
+  const slug = String(doc.__id ?? "");
+  const hash = doc.apiKeyHash;
+  if (!slug || typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash)) continue;
+  upsert(
+    "tenant_api_keys",
+    ["tenant_slug", "key_hash", "label", "created_at"],
+    [slug, hash, "tenantSecrets", NOW],
+    ["tenant_slug", "key_hash"],
+  );
+}
+
 // --- settings ---
 for (const doc of read("settings")) {
   upsert(

@@ -36,12 +36,18 @@ export interface Env {
   CHATWOOT_WEBHOOK_TOKEN?: string;
   BREVO_API_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
+  /** Dev local uniquement (.dev.vars) — désactive Turnstile. Jamais en production. */
+  TURNSTILE_BYPASS?: string;
   BICTORYS_API_KEY?: string;
   BICTORYS_WEBHOOK_SECRET?: string;
   /** Poivre des empreintes de clés API impact. */
   IMPACT_KEY_PEPPER?: string;
   /** Signature des tickets WebSocket ; retombe sur IMPACT_KEY_PEPPER. */
   WS_TICKET_SECRET?: string;
+
+  /** Plafonds par IP des écritures anonymes (cf. lib/rateLimit.ts). */
+  FORMS_LIMITER?: import("../lib/rateLimit").RateLimiter;
+  PAGEVIEW_LIMITER?: import("../lib/rateLimit").RateLimiter;
 
   /** Messagerie temps réel — un objet par conversation. */
   CONVERSATION: DurableObjectNamespace<import("../do/ConversationDO").ConversationDO>;

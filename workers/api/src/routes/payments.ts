@@ -98,6 +98,7 @@ export async function createDonationCharge(
       body.turnstileToken,
       env.TURNSTILE_SECRET_KEY,
       request.headers.get("cf-connecting-ip"),
+      env.TURNSTILE_BYPASS === "1",
     );
   }
 

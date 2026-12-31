@@ -36,3 +36,6 @@ workers/**/.wrangler
 # Export de migration — contient des DONNÉES PERSONNELLES de production
 # (emails, uids, profils). Ne jamais committer.
 .migration
+
+# Secrets de dev local des Workers (wrangler dev)
+.dev.vars

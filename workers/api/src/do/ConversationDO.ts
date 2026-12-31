@@ -27,6 +27,12 @@ interface DoEnv {
 
 interface Attachment {
   uid: string;
+  /**
+   * Fil auquel CE socket est rattaché, posé au handshake depuis la route
+   * authentifiée. C'est la seule source de l'identifiant de conversation pour
+   * les écritures : celui du client n'est jamais cru.
+   */
+  conversationId: string;
 }
 
 interface OutgoingMessage {
@@ -41,7 +47,6 @@ const HOT_WINDOW = 200;
 const MAX_TEXT = 5000;
 
 export class ConversationDO extends DurableObject<DoEnv> {
-  private participants: string[] | null = null;
 
   constructor(ctx: DurableObjectState, env: DoEnv) {
     super(ctx, env);
@@ -62,16 +67,23 @@ export class ConversationDO extends DurableObject<DoEnv> {
     });
   }
 
-  /** Participants du fil, lus une fois depuis D1 puis mémorisés. */
-  private async loadParticipants(conversationId: string): Promise<string[]> {
-    if (this.participants) return this.participants;
-    const { results } = await this.env.DB.prepare(
-      "SELECT uid FROM conversation_participants WHERE conversation_id = ?1",
+  /**
+   * Appartenance au fil, relue dans D1 à CHAQUE contrôle.
+   *
+   * ⚠️ Ne jamais mémoriser cette réponse dans l'objet. L'ancienne version
+   * gardait la liste des participants du premier fil demandé, puis s'en servait
+   * pour tout `conversationId` reçu ensuite : un participant du fil A pouvait
+   * écrire dans le fil B. Une requête indexée par message coûte peu, et un
+   * retrait de participant prend effet immédiatement.
+   */
+  private async isParticipant(conversationId: string, uid: string): Promise<boolean> {
+    if (!conversationId || !uid) return false;
+    const row = await this.env.DB.prepare(
+      "SELECT 1 AS ok FROM conversation_participants WHERE conversation_id = ?1 AND uid = ?2",
     )
-      .bind(conversationId)
-      .all<{ uid: string }>();
-    this.participants = (results ?? []).map((r) => r.uid);
-    return this.participants;
+      .bind(conversationId, uid)
+      .first<{ ok: number }>();
+    return row !== null;
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -83,8 +95,7 @@ export class ConversationDO extends DurableObject<DoEnv> {
       return new Response("Attendu : une connexion WebSocket.", { status: 426 });
     }
 
-    const participants = await this.loadParticipants(conversationId);
-    if (!participants.includes(uid)) {
+    if (!(await this.isParticipant(conversationId, uid))) {
       return new Response("Non participant.", { status: 403 });
     }
 
@@ -95,7 +106,7 @@ export class ConversationDO extends DurableObject<DoEnv> {
     // l'hibernation. Sans cela, l'objet resterait en mémoire — et facturé —
     // tant qu'un onglet est ouvert.
     this.ctx.acceptWebSocket(server, [uid]);
-    server.serializeAttachment({ uid } satisfies Attachment);
+    server.serializeAttachment({ uid, conversationId } satisfies Attachment);
 
     // Rattrapage : la fenêtre chaude part immédiatement, sans toucher D1.
     const backlog = this.readHotWindow();
@@ -119,7 +130,7 @@ export class ConversationDO extends DurableObject<DoEnv> {
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     if (typeof raw !== "string") return;
     const attachment = ws.deserializeAttachment() as Attachment | null;
-    if (!attachment?.uid) return;
+    if (!attachment?.uid || !attachment.conversationId) return;
 
     let payload: { t?: string; conversationId?: string; text?: string };
     try {
@@ -129,14 +140,22 @@ export class ConversationDO extends DurableObject<DoEnv> {
     }
     if (payload.t !== "send") return;
 
-    const conversationId = payload.conversationId ?? "";
-    const text = (payload.text ?? "").trim();
+    // Le fil est celui du socket, jamais celui du message. Un `conversationId`
+    // divergent dans la charge utile est une tentative d'écriture croisée.
+    const conversationId = attachment.conversationId;
+    if (payload.conversationId !== undefined && payload.conversationId !== conversationId) {
+      ws.send(JSON.stringify({ t: "error", message: "Conversation invalide." }));
+      return;
+    }
+    const text = (typeof payload.text === "string" ? payload.text : "").trim();
 
     // Portage des règles Firestore L350-354 : participant, expéditeur = soi,
     // texte borné. Revalidé ICI parce qu'un socket vit plus longtemps qu'une
     // requête : les droits ont pu changer depuis le handshake.
-    const participants = await this.loadParticipants(conversationId);
-    if (!participants.includes(attachment.uid)) return;
+    if (!(await this.isParticipant(conversationId, attachment.uid))) {
+      ws.close(1008, "Non participant.");
+      return;
+    }
     if (text.length < 1 || text.length > MAX_TEXT) {
       ws.send(JSON.stringify({ t: "error", message: "Message vide ou trop long." }));
       return;

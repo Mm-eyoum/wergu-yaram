@@ -212,16 +212,30 @@ service cloud.firestore {
     }
     // Espaces partenaires multi-tenant : créés/supprimés par un admin ; un manager
     // édite la marque/le profil mais jamais ownerUid ni campaignQuota (anti-abus).
+    //
+    // ⚠️ Ce document est PUBLIC (`allow read: if true`) : il ne doit porter aucun
+    // secret. La clé d'API d'impact y vivait en clair (`apiKey`) et n'importe quel
+    // visiteur pouvait lire celle de chaque bailleur. Elle est désormais hors de
+    // portée des clients, sous forme d'empreinte, dans `tenantSecrets/{slug}`.
+    // `noTenantSecret()` interdit à quiconque — éditeur compris — de la remettre.
+    function noTenantSecret() {
+      return !('apiKey' in request.resource.data);
+    }
     match /tenants/{slug} {
       allow read: if true;
-      allow create: if isEditor();
-      allow update: if isEditor()
-        || (isTenantManager(slug)
-            && request.resource.data.get('ownerUid', '') == resource.data.get('ownerUid', '')
-            && request.resource.data.get('campaignQuota', {}) == resource.data.get('campaignQuota', {})
-            && request.resource.data.get('verified', false) == resource.data.get('verified', false)
-            && request.resource.data.get('apiKey', '') == resource.data.get('apiKey', ''));
+      allow create: if isEditor() && noTenantSecret();
+      allow update: if noTenantSecret()
+        && (isEditor()
+          || (isTenantManager(slug)
+              && request.resource.data.get('ownerUid', '') == resource.data.get('ownerUid', '')
+              && request.resource.data.get('campaignQuota', {}) == resource.data.get('campaignQuota', {})
+              && request.resource.data.get('verified', false) == resource.data.get('verified', false)));
       allow delete: if isEditor();
+    }
+    // Empreintes des clés d'API d'impact. Aucun accès client, jamais : seuls
+    // l'Admin SDK (Cloud Function `impactApi`, scripts d'exploitation) y touchent.
+    match /tenantSecrets/{slug} {
+      allow read, write: if false;
     }
     // --- Site configuration (navigation menus, global settings) ---
     // Public read (header/footer render from it); admin-only writes.

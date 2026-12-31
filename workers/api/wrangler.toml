@@ -29,6 +29,26 @@ migrations_dir = "migrations"
 binding = "CACHE"
 id = "7c865a4f901643f4b74fd1b5369ea291"
 
+# Plafonds par IP des écritures anonymes (cf. src/lib/rateLimit.ts).
+# Compteurs approximatifs, par point de présence ; `period` vaut 10 ou 60.
+# ⚠️ `namespace_id` est partagé à l'échelle du COMPTE, qui héberge d'autres
+# projets : garder ces deux valeurs propres à Wergu Yaram.
+[[ratelimits]]
+name = "FORMS_LIMITER"
+namespace_id = "4101"
+
+  [ratelimits.simple]
+  limit = 5
+  period = 60
+
+[[ratelimits]]
+name = "PAGEVIEW_LIMITER"
+namespace_id = "4102"
+
+  [ratelimits.simple]
+  limit = 60
+  period = 60
+
 [[r2_buckets]]
 binding = "MEDIA"
 bucket_name = "werguyaram-media"
